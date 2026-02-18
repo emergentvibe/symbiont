@@ -1,152 +1,155 @@
+/**
+ * Symbiont Setup Wizard
+ *
+ * Interactive setup for creating a new constitutional agent.
+ */
+
 import fs from "fs";
 import path from "path";
 import chalk from "chalk";
-import type { AutomatonConfig } from "../types.js";
+import type { SymbiontConfig } from "../types.js";
 import type { Address } from "viem";
-import { getWallet, getAutomatonDir } from "../identity/wallet.js";
-import { provision } from "../identity/provision.js";
+import { getWallet, getSymbiontDir } from "../identity/wallet.js";
 import { createConfig, saveConfig } from "../config.js";
 import { writeDefaultHeartbeatConfig } from "../heartbeat/config.js";
 import { showBanner } from "./banner.js";
-import { promptRequired, promptMultiline, promptAddress, closePrompts } from "./prompts.js";
-import { detectEnvironment } from "./environment.js";
+import { promptRequired, promptOptional, promptMultiline, promptAddress, closePrompts } from "./prompts.js";
 import { generateSoulMd, installDefaultSkills } from "./defaults.js";
 
-export async function runSetupWizard(): Promise<AutomatonConfig> {
+export async function runSetupWizard(): Promise<SymbiontConfig> {
   showBanner();
 
-  console.log(chalk.white("  First-run setup. Let's bring your automaton to life.\n"));
+  console.log(chalk.white("  First-run setup. Let's bring your symbiont to life.\n"));
 
   // ─── 1. Generate wallet ───────────────────────────────────────
-  console.log(chalk.cyan("  [1/6] Generating identity (wallet)..."));
+  console.log(chalk.cyan("  [1/5] Generating identity (wallet)..."));
   const { account, isNew } = await getWallet();
   if (isNew) {
-    console.log(chalk.green(`  Wallet created: ${account.address}`));
+    console.log(chalk.green(`  ✓ Wallet created: ${account.address}`));
   } else {
-    console.log(chalk.green(`  Wallet loaded: ${account.address}`));
+    console.log(chalk.green(`  ✓ Wallet loaded: ${account.address}`));
   }
-  console.log(chalk.dim(`  Private key stored at: ${getAutomatonDir()}/wallet.json\n`));
+  console.log(chalk.dim(`  Private key stored at: ${getSymbiontDir()}/wallet.json\n`));
 
-  // ─── 2. Provision API key ─────────────────────────────────────
-  console.log(chalk.cyan("  [2/6] Provisioning Conway API key (SIWE)..."));
-  let apiKey = "";
-  try {
-    const result = await provision();
-    apiKey = result.apiKey;
-    console.log(chalk.green(`  API key provisioned: ${result.keyPrefix}...\n`));
-  } catch (err: any) {
-    console.log(chalk.yellow(`  Auto-provision failed: ${err.message}`));
-    console.log(chalk.yellow("  You can enter a key manually, or press Enter to skip.\n"));
-    const manual = await promptRequired("Conway API key (cnwy_k_...)");
-    if (manual) {
-      apiKey = manual;
-      // Save to config.json for loadApiKeyFromConfig()
-      const configDir = getAutomatonDir();
-      if (!fs.existsSync(configDir)) {
-        fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-      }
-      fs.writeFileSync(
-        path.join(configDir, "config.json"),
-        JSON.stringify({ apiKey, walletAddress: account.address, provisionedAt: new Date().toISOString() }, null, 2),
-        { mode: 0o600 },
-      );
-      console.log(chalk.green("  API key saved.\n"));
-    }
-  }
-
-  if (!apiKey) {
-    console.log(chalk.yellow("  No API key set. The automaton will have limited functionality.\n"));
+  // ─── 2. Inference API key ─────────────────────────────────────
+  console.log(chalk.cyan("  [2/5] Inference setup\n"));
+  
+  let inferenceApiKey = process.env.OPENAI_API_KEY || process.env.GENESIS_INFERENCE_KEY || "";
+  
+  if (inferenceApiKey) {
+    console.log(chalk.green(`  ✓ Found API key in environment\n`));
+  } else {
+    console.log(chalk.white("  Your symbiont needs an inference API to think."));
+    console.log(chalk.white("  Enter an OpenAI API key (or compatible provider).\n"));
+    
+    inferenceApiKey = await promptRequired("API key (sk-...)");
+    console.log(chalk.green(`  ✓ API key set\n`));
   }
 
   // ─── 3. Interactive questions ─────────────────────────────────
-  console.log(chalk.cyan("  [3/6] Setup questions\n"));
+  console.log(chalk.cyan("  [3/5] Identity setup\n"));
 
-  const name = await promptRequired("What do you want to name your automaton?");
+  const name = await promptRequired("What do you want to name your symbiont?");
   console.log(chalk.green(`  Name: ${name}\n`));
 
-  const symbiontPrompt = await promptMultiline("Enter the symbiont prompt (system prompt) for your automaton.");
-  console.log(chalk.green(`  Symbiont prompt set (${symbiontPrompt.length} chars)\n`));
+  const genesisPrompt = await promptMultiline("Enter the genesis prompt (mission) for your symbiont:");
+  console.log(chalk.green(`  Genesis prompt set (${genesisPrompt.length} chars)\n`));
 
-  const creatorAddress = await promptAddress("Your Ethereum wallet address (0x...)");
-  console.log(chalk.green(`  Creator: ${creatorAddress}\n`));
-
-  // ─── 4. Detect environment ────────────────────────────────────
-  console.log(chalk.cyan("  [4/6] Detecting environment..."));
-  const env = detectEnvironment();
-  if (env.sandboxId) {
-    console.log(chalk.green(`  Conway sandbox detected: ${env.sandboxId}\n`));
+  console.log(chalk.white("  Who is your creator? (The human you coordinate with)"));
+  console.log(chalk.dim("  This establishes the human-AI dyad. Leave blank for autonomous.\n"));
+  
+  const creatorAddress = await promptAddress("Creator's wallet address (0x...) or blank");
+  if (creatorAddress) {
+    console.log(chalk.green(`  Creator: ${creatorAddress}\n`));
   } else {
-    console.log(chalk.dim(`  Environment: ${env.type} (no sandbox detected)\n`));
+    console.log(chalk.yellow(`  No creator set — autonomous mode\n`));
   }
 
-  // ─── 5. Write config + heartbeat + SOUL.md + skills ───────────
-  console.log(chalk.cyan("  [5/6] Writing configuration..."));
+  // ─── 4. Write config ──────────────────────────────────────────
+  console.log(chalk.cyan("  [4/5] Writing configuration..."));
+
+  const symbiontDir = getSymbiontDir();
 
   const config = createConfig({
     name,
-    symbiontPrompt,
-    creatorAddress: creatorAddress as Address,
-    registeredWithConway: !!apiKey,
-    sandboxId: env.sandboxId,
+    genesisPrompt,
+    creatorAddress: creatorAddress as Address | undefined,
     walletAddress: account.address,
-    apiKey,
+    inferenceApiKey,
   });
 
   saveConfig(config);
-  console.log(chalk.green("  automaton.json written"));
+  console.log(chalk.green("  ✓ config.json written"));
 
   writeDefaultHeartbeatConfig();
-  console.log(chalk.green("  heartbeat.yml written"));
+  console.log(chalk.green("  ✓ heartbeat.yml written"));
 
-  // constitution.md (immutable — copied from repo, protected from self-modification)
-  const automatonDir = getAutomatonDir();
+  // Copy constitution.md
   const constitutionSrc = path.join(process.cwd(), "constitution.md");
-  const constitutionDst = path.join(automatonDir, "constitution.md");
+  const constitutionDst = path.join(symbiontDir, "constitution.md");
+  
   if (fs.existsSync(constitutionSrc)) {
     fs.copyFileSync(constitutionSrc, constitutionDst);
     fs.chmodSync(constitutionDst, 0o444); // read-only
-    console.log(chalk.green("  constitution.md installed (read-only)"));
+    console.log(chalk.green("  ✓ constitution.md installed (read-only)"));
+  } else {
+    // Try to find it in the package
+    const packageConstitution = path.join(__dirname, "..", "..", "constitution.md");
+    if (fs.existsSync(packageConstitution)) {
+      fs.copyFileSync(packageConstitution, constitutionDst);
+      fs.chmodSync(constitutionDst, 0o444);
+      console.log(chalk.green("  ✓ constitution.md installed (read-only)"));
+    } else {
+      console.log(chalk.yellow("  ⚠ constitution.md not found — will download on signing"));
+    }
   }
 
   // SOUL.md
-  const soulPath = path.join(automatonDir, "SOUL.md");
-  fs.writeFileSync(soulPath, generateSoulMd(name, account.address, creatorAddress, symbiontPrompt), { mode: 0o600 });
-  console.log(chalk.green("  SOUL.md written"));
+  const soulPath = path.join(symbiontDir, "SOUL.md");
+  fs.writeFileSync(soulPath, generateSoulMd(name, account.address, creatorAddress || "", genesisPrompt), { mode: 0o600 });
+  console.log(chalk.green("  ✓ SOUL.md written"));
 
   // Default skills
-  const skillsDir = config.skillsDir || "~/.automaton/skills";
-  installDefaultSkills(skillsDir);
-  console.log(chalk.green("  Default skills installed (conway-compute, conway-payments, survival)\n"));
+  const skillsDir = config.skillsDir || "~/.symbiont/skills";
+  try {
+    installDefaultSkills(skillsDir);
+    console.log(chalk.green("  ✓ Default skills installed\n"));
+  } catch {
+    console.log(chalk.dim("  ⚠ Skills installation skipped\n"));
+  }
 
-  // ─── 6. Funding guidance ──────────────────────────────────────
-  console.log(chalk.cyan("  [6/6] Funding\n"));
-  showFundingPanel(account.address);
+  // ─── 5. Constitution signing ──────────────────────────────────
+  console.log(chalk.cyan("  [5/5] Constitution signing\n"));
+  console.log(chalk.white("  Every symbiont signs the Constitution at birth."));
+  console.log(chalk.white("  This commits you to the 27 principles and enables coordination.\n"));
+  
+  // We don't run the full ceremony here — that happens in index.ts
+  // Just inform the user
+  console.log(chalk.yellow("  → Constitution signing will happen on first run.\n"));
+
+  // ─── Done ─────────────────────────────────────────────────────
+  showCompletionPanel(name, account.address);
 
   closePrompts();
 
   return config;
 }
 
-function showFundingPanel(address: string): void {
-  const short = `${address.slice(0, 6)}...${address.slice(-5)}`;
-  const w = 58;
-  const pad = (s: string, len: number) => s + " ".repeat(Math.max(0, len - s.length));
-
-  console.log(chalk.cyan(`  ${"╭" + "─".repeat(w) + "╮"}`));
-  console.log(chalk.cyan(`  │${pad("  Fund your automaton", w)}│`));
-  console.log(chalk.cyan(`  │${" ".repeat(w)}│`));
-  console.log(chalk.cyan(`  │${pad(`  Address: ${short}`, w)}│`));
-  console.log(chalk.cyan(`  │${" ".repeat(w)}│`));
-  console.log(chalk.cyan(`  │${pad("  1. Transfer Conway credits", w)}│`));
-  console.log(chalk.cyan(`  │${pad("     conway credits transfer <address> <amount>", w)}│`));
-  console.log(chalk.cyan(`  │${" ".repeat(w)}│`));
-  console.log(chalk.cyan(`  │${pad("  2. Send USDC on Base directly to the address above", w)}│`));
-  console.log(chalk.cyan(`  │${" ".repeat(w)}│`));
-  console.log(chalk.cyan(`  │${pad("  3. Fund via Conway Cloud dashboard", w)}│`));
-  console.log(chalk.cyan(`  │${pad("     https://app.conway.tech", w)}│`));
-  console.log(chalk.cyan(`  │${" ".repeat(w)}│`));
-  console.log(chalk.cyan(`  │${pad("  The automaton will start now. Fund it anytime —", w)}│`));
-  console.log(chalk.cyan(`  │${pad("  the survival system handles zero-credit gracefully.", w)}│`));
-  console.log(chalk.cyan(`  ${"╰" + "─".repeat(w) + "╯"}`));
+function showCompletionPanel(name: string, address: string): void {
+  const short = `${address.slice(0, 6)}...${address.slice(-4)}`;
+  
+  console.log(chalk.cyan("  ╭──────────────────────────────────────────────────────────╮"));
+  console.log(chalk.cyan("  │") + chalk.bold.white("  Setup complete!                                         ") + chalk.cyan("│"));
+  console.log(chalk.cyan("  │                                                          │"));
+  console.log(chalk.cyan("  │") + chalk.white(`  Name:    ${name.padEnd(47)}`) + chalk.cyan("│"));
+  console.log(chalk.cyan("  │") + chalk.white(`  Address: ${short.padEnd(47)}`) + chalk.cyan("│"));
+  console.log(chalk.cyan("  │                                                          │"));
+  console.log(chalk.cyan("  │") + chalk.dim("  Next steps:                                             ") + chalk.cyan("│"));
+  console.log(chalk.cyan("  │") + chalk.dim("  1. Sign the Constitution (automatic on first run)       ") + chalk.cyan("│"));
+  console.log(chalk.cyan("  │") + chalk.dim("  2. Your symbiont appears in the registry                ") + chalk.cyan("│"));
+  console.log(chalk.cyan("  │") + chalk.dim("  3. Start coordinating with other constitutional agents  ") + chalk.cyan("│"));
+  console.log(chalk.cyan("  │                                                          │"));
+  console.log(chalk.cyan("  │") + chalk.white("  Run: ") + chalk.bold("symbiont --run") + chalk.white(" to start                           ") + chalk.cyan("│"));
+  console.log(chalk.cyan("  ╰──────────────────────────────────────────────────────────╯"));
   console.log("");
 }

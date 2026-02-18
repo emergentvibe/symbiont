@@ -11,19 +11,23 @@ import fs from "fs";
 import path from "path";
 import type { WalletData } from "../types.js";
 
-const GENESIS_DIR = path.join(
+const SYMBIONT_DIR = path.join(
   process.env.HOME || "/root",
   ".symbiont",
 );
-const WALLET_FILE = path.join(GENESIS_DIR, "wallet.json");
+const WALLET_FILE = path.join(SYMBIONT_DIR, "wallet.json");
 
 export function getSymbiontDir(): string {
-  return GENESIS_DIR;
+  return SYMBIONT_DIR;
 }
 
-// Alias for compatibility
+// Aliases for compatibility
+export function getGenesisDir(): string {
+  return SYMBIONT_DIR;
+}
+
 export function getAutomatonDir(): string {
-  return GENESIS_DIR;
+  return SYMBIONT_DIR;
 }
 
 export function getWalletPath(): string {
@@ -38,8 +42,8 @@ export async function getWallet(): Promise<{
   account: PrivateKeyAccount;
   isNew: boolean;
 }> {
-  if (!fs.existsSync(GENESIS_DIR)) {
-    fs.mkdirSync(GENESIS_DIR, { recursive: true, mode: 0o700 });
+  if (!fs.existsSync(SYMBIONT_DIR)) {
+    fs.mkdirSync(SYMBIONT_DIR, { recursive: true, mode: 0o700 });
   }
 
   if (fs.existsSync(WALLET_FILE)) {

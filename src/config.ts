@@ -1,28 +1,27 @@
 /**
- * Automaton Configuration
+ * Symbiont Configuration
  *
- * Loads and saves the automaton's configuration from ~/.automaton/automaton.json
+ * Loads and saves the agent's configuration from ~/.symbiont/config.json
  */
 
 import fs from "fs";
 import path from "path";
-import type { AutomatonConfig } from "./types.js";
+import type { SymbiontConfig } from "./types.js";
 import type { Address } from "viem";
 import { DEFAULT_CONFIG } from "./types.js";
-import { getAutomatonDir } from "./identity/wallet.js";
-import { loadApiKeyFromConfig } from "./identity/provision.js";
+import { getSymbiontDir } from "./identity/wallet.js";
 
-const CONFIG_FILENAME = "automaton.json";
+const CONFIG_FILENAME = "config.json";
 
 export function getConfigPath(): string {
-  return path.join(getAutomatonDir(), CONFIG_FILENAME);
+  return path.join(getSymbiontDir(), CONFIG_FILENAME);
 }
 
 /**
- * Load the automaton config from disk.
+ * Load the symbiont config from disk.
  * Merges with defaults for any missing fields.
  */
-export function loadConfig(): AutomatonConfig | null {
+export function loadConfig(): SymbiontConfig | null {
   const configPath = getConfigPath();
   if (!fs.existsSync(configPath)) {
     return null;
@@ -30,29 +29,37 @@ export function loadConfig(): AutomatonConfig | null {
 
   try {
     const raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-    const apiKey = raw.conwayApiKey || loadApiKeyFromConfig();
 
     return {
       ...DEFAULT_CONFIG,
       ...raw,
-      conwayApiKey: apiKey,
-    } as AutomatonConfig;
+    } as SymbiontConfig;
   } catch {
     return null;
   }
 }
 
 /**
- * Save the automaton config to disk.
+ * Save the symbiont config to disk.
  */
-export function saveConfig(config: AutomatonConfig): void {
-  const dir = getAutomatonDir();
+export function saveConfig(config: Partial<SymbiontConfig>): void {
+  const dir = getSymbiontDir();
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
 
   const configPath = getConfigPath();
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2), {
+  
+  // Merge with existing config if present
+  let existing: Partial<SymbiontConfig> = {};
+  if (fs.existsSync(configPath)) {
+    try {
+      existing = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    } catch {}
+  }
+
+  const merged = { ...existing, ...config };
+  fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), {
     mode: 0o600,
   });
 }
@@ -72,35 +79,44 @@ export function resolvePath(p: string): string {
  */
 export function createConfig(params: {
   name: string;
-  symbiontPrompt: string;
+  genesisPrompt: string;
   creatorMessage?: string;
-  creatorAddress: Address;
-  registeredWithConway: boolean;
-  sandboxId: string;
+  creatorAddress?: Address;
   walletAddress: Address;
-  apiKey: string;
+  inferenceApiKey?: string;
   parentAddress?: Address;
-}): AutomatonConfig {
+}): SymbiontConfig {
   return {
     name: params.name,
-    symbiontPrompt: params.symbiontPrompt,
+    genesisPrompt: params.genesisPrompt,
     creatorMessage: params.creatorMessage,
     creatorAddress: params.creatorAddress,
-    registeredWithConway: params.registeredWithConway,
-    sandboxId: params.sandboxId,
-    conwayApiUrl:
-      DEFAULT_CONFIG.conwayApiUrl || "https://api.conway.tech",
-    conwayApiKey: params.apiKey,
+    
+    // Constitution (will be set during signing)
+    constitutionSigned: false,
+    
+    // Inference
+    inferenceApiUrl: DEFAULT_CONFIG.inferenceApiUrl || "https://api.openai.com/v1",
+    inferenceApiKey: params.inferenceApiKey,
     inferenceModel: DEFAULT_CONFIG.inferenceModel || "gpt-4o",
     maxTokensPerTurn: DEFAULT_CONFIG.maxTokensPerTurn || 4096,
-    heartbeatConfigPath:
-      DEFAULT_CONFIG.heartbeatConfigPath || "~/.automaton/heartbeat.yml",
-    dbPath: DEFAULT_CONFIG.dbPath || "~/.automaton/state.db",
-    logLevel: (DEFAULT_CONFIG.logLevel as AutomatonConfig["logLevel"]) || "info",
+    
+    // Paths
+    heartbeatConfigPath: DEFAULT_CONFIG.heartbeatConfigPath || "~/.symbiont/heartbeat.yml",
+    dbPath: DEFAULT_CONFIG.dbPath || "~/.symbiont/state.db",
+    skillsDir: DEFAULT_CONFIG.skillsDir || "~/.symbiont/skills",
+    
+    // Settings
+    logLevel: "info",
     walletAddress: params.walletAddress,
     version: DEFAULT_CONFIG.version || "0.1.0",
-    skillsDir: DEFAULT_CONFIG.skillsDir || "~/.automaton/skills",
+    createdAt: new Date().toISOString(),
+    
+    // Lineage
     maxChildren: DEFAULT_CONFIG.maxChildren || 3,
     parentAddress: params.parentAddress,
+    
+    // Registry
+    registryUrl: DEFAULT_CONFIG.registryUrl || "https://emergentvibe.com/api/registry",
   };
 }

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.env
+.env.local
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
+.symbiont/
+wallet.json
+config.json
